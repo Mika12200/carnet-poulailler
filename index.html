@@ -268,6 +268,7 @@ textarea:focus-visible{outline:3px solid var(--yolk);outline-offset:2px}
     <div class="period"><button type="button" id="prev" aria-label="Période précédente">‹</button><h2 id="pLabel"></h2><button type="button" id="next" aria-label="Période suivante">›</button></div>
     <div class="kpis" id="kpis"></div>
     <div class="note" id="cmp"></div>
+    <div class="panel"><h2>Coût de revient d'un œuf</h2><div id="costBox"></div></div>
     <div class="panel"><h2 id="chartTitle">Œufs ramassés</h2><div id="chart"></div></div>
     <div class="panel"><h2>Achats par article</h2><div class="bars" id="byItem"></div></div>
     <div class="panel"><h2>Que deviennent les œufs ?</h2><div class="bars" id="byUse"></div></div>
@@ -328,6 +329,12 @@ textarea:focus-visible{outline:3px solid var(--yolk);outline-offset:2px}
       <div class="field"><label for="cDz">Prix de la douzaine (€)</label><input id="cDz" type="number" inputmode="decimal" step="0.01" min="0"><span class="sub">12, 24, 36… œufs sont comptés à ce prix (4 € par défaut).</span></div>
       <button class="btn" type="button" id="cSave">Enregistrer</button>
     </div>
+    <div class="panel">
+      <h2>Rappel du soir</h2>
+      <div class="field"><label for="cRem">Heure du rappel</label><input id="cRem" type="time" value="19:00"><span class="sub">Passé cette heure, l'onglet Ponte vous signale si la ponte du jour n'est pas encore notée.</span></div>
+      <button class="btn ghost" type="button" id="remIcs">📅 Ajouter le rappel à l'agenda</button>
+      <span class="sub">Crée un rappel tous les jours à cette heure dans votre agenda (Samsung, Google…) : il sonne même appli fermée. Ouvrez le fichier téléchargé pour l'ajouter.</span>
+    </div>
     <div class="panel" id="installBox" hidden>
       <h2>Installer l'appli</h2>
       <div class="sub">Ajoute le Carnet du poulailler sur l'écran d'accueil, comme une vraie appli. Elle marche aussi sans Internet.</div>
@@ -380,7 +387,7 @@ const fmtDay = s => new Date(s+"T12:00").toLocaleDateString("fr-FR",{weekday:"sh
 const toNum = v => { const n = parseFloat(String(v).replace(",", ".")); return isFinite(n) ? n : 0; };
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
-const VERSION = "0.11";
+const VERSION = "0.12";
 const EGG = ` <svg class="egg" viewBox="0 0 20 24" aria-hidden="true"><defs><radialGradient id="eggG" cx="38%" cy="32%" r="75%"><stop offset="0" stop-color="#F2B47A"/><stop offset=".55" stop-color="#DB8A4A"/><stop offset="1" stop-color="#B8662D"/></radialGradient><radialGradient id="eggH" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient></defs><path d="M10 1.2C5.5 1.2 1.8 8.3 1.8 13.6 1.8 18.9 5.5 22.8 10 22.8s8.2-3.9 8.2-9.2C18.2 8.3 14.5 1.2 10 1.2Z" fill="url(#eggG)"/><ellipse cx="7" cy="8.5" rx="3" ry="4" fill="url(#eggH)"/></svg>`;
 
 const COLS = ["ponte","achats","ventes","lots","evenements","avances"];
@@ -497,10 +504,10 @@ function renderPonte(){
   }).join("");
   // rappel de saisie
   const first = state.ponte.reduce((m,p)=>!m||p.date<m?p.date:m, null);
-  const late = new Date().getHours() >= 18;
+  const late = new Date().toTimeString().slice(0,5) >= remHour();
   const missing = first ? days.filter(d => d >= first && !by[d] && (d !== todayISO() || late)).reverse() : [];
   $("pRemind").hidden = !(state.loaded && missing.length);
-  $("pRemind").innerHTML = missing.length ? `<b>${missing.length===1?"Un jour n'est pas encore noté":missing.length+" jours ne sont pas encore notés"}</b><div class="chips" style="margin-top:8px">${missing.map(d=>`<button class="chip" type="button" data-edit="${d}">${fmtDay(d)}</button>`).join("")}</div>` : "";
+  $("pRemind").innerHTML = missing.length ? `<b>${missing.includes(todayISO()) ? `🔔 La ponte d'aujourd'hui n'est pas encore notée${missing.length>1?` (et ${missing.length-1} autre${missing.length>2?"s jours":" jour"})`:""}` : missing.length===1?"Un jour n'est pas encore noté":missing.length+" jours ne sont pas encore notés"}</b><div class="chips" style="margin-top:8px">${missing.map(d=>`<button class="chip" type="button" data-edit="${d}">${fmtDay(d)}</button>`).join("")}</div>` : "";
   const cur = by[$("pDate").value];
   $("pSave").textContent = cur ? "Mettre à jour ce jour" : "Enregistrer la ponte";
   updRate();
@@ -692,8 +699,28 @@ function renderStats(){
   const umax = Math.max(1, ...uses.map(u=>u[1])), utot = uses.reduce((s,u)=>s+u[1],0);
   $("byUse").innerHTML = utot ? uses.map(([n,v]) => `<div class="bar"><span>${n}</span><div class="track"><div class="fill" style="width:${v/umax*100}%"></div></div><span>${num(v)} œuf${v>1?"s":""} · ${Math.round(v/utot*100)} %</span></div>`).join("") : `<div class="empty">Aucun œuf noté sur cette période.</div>`;
 
+  renderCost(P, A, V);
   const unpaid = state.ventes.filter(v=>!v.paye);
   $("unpaidBox").hidden = !unpaid.length; $("unpaidList").innerHTML = unpaid.map(venteRow).join("");
+}
+/* ---------- coût de revient d'un œuf ---------- */
+function renderCost(P, A, V){
+  const dz = state.cfg.prixDouzaine ?? 4;
+  const eggs = P.reduce((s,p)=>s+p.oeufs,0), feedEur = A.filter(a=>FEEDS.includes(a.article)).reduce((s,a)=>s+a.prix,0), otherEur = A.filter(a=>!FEEDS.includes(a.article)).reduce((s,a)=>s+a.prix,0), spent = feedEur + otherEur;
+  const sv = V.filter(v=>(v.type||"vente")==="vente" && v.prix>0 && v.oeufs>0), soldN = sv.reduce((s,v)=>s+v.oeufs,0);
+  const price = soldN ? sv.reduce((s,v)=>s+v.prix,0)/soldN : dz/12;
+  const cost = eggs ? spent/eggs : null, gain = cost!=null ? price - cost : null;
+  const allEggs = state.ponte.reduce((s,p)=>s+p.oeufs,0), allSpent = state.achats.reduce((s,a)=>s+a.prix,0);
+  const hens = state.lots.reduce((s,l)=>s+(l.prixUnitaire!=null ? (l.nombre||0)*l.prixUnitaire : 0),0), full = allEggs ? (allSpent+hens)/allEggs : null;
+  const e3 = x => x==null ? "–" : x.toLocaleString("fr-FR",{style:"currency",currency:"EUR",minimumFractionDigits:2,maximumFractionDigits:3});
+  if (!eggs) { $("costBox").innerHTML = `<div class="empty">Aucun œuf noté sur cette période.</div>`; return; }
+  $("costBox").innerHTML = `<div class="kpis">
+    <div class="kpi hero"><div class="n">${e3(cost)}</div><div class="l">Coût d'un œuf sur la période (${eur(cost*12)} la douzaine)</div></div>
+    <div class="kpi"><div class="n">${e3(price)}</div><div class="l">${soldN ? `Prix de vente moyen d'un œuf (${num(soldN)} vendus)` : `Prix de vente d'un œuf (douzaine à ${eur(dz)})`}</div></div>
+    <div class="kpi"><div class="n ${gain<0?"neg":""}">${gain>0?"+":""}${e3(gain)}</div><div class="l">${gain<0 ? "Perte par œuf vendu" : "Gagné par œuf vendu"}</div></div>
+  </div>
+  <div class="sub" style="margin-top:8px">Calcul : achats de la période (aliments ${eur(feedEur)} + autres ${eur(otherEur)}) ÷ ${num(eggs)} œufs ramassés.${!spent ? " Aucun achat noté sur cette période : regardez plutôt le mois ou l'année pour un coût plus juste." : ""}</div>
+  ${full!=null ? `<div class="note" style="margin-top:8px">Depuis le début du suivi, <b>achat des poules compris</b> (${eur(hens)}) : <b>${e3(full)} par œuf</b>, soit ${eur(full*12)} la douzaine, pour ${num(allEggs)} œufs ramassés.</div>` : ""}`;
 }
 function barChart(labels, vals){
   const W=340,H=150,pl=26,pb=18,pt=8, n=labels.length, max=Math.max(4,...vals.map(v=>v||0));
@@ -799,7 +826,28 @@ document.addEventListener("click", async e => {
   try { await db.doc("evenements/"+ev.id).delete(); await setHens(state.cfg.poules - (EV[ev.type]?.[1]||0)*ev.nombre); toast("Supprimé, nombre de poules rétabli"); } catch(err){ toast("Suppression impossible"); }
 });
 
-function renderAll(){ $("flockN").textContent = state.cfg.poules; renderPonte(); renderAchats(); renderVentes(); renderLots(); renderEvents(); if (tab==="stats") renderStats(); }
+/* ---------- rappel du soir ---------- */
+function remHour(){ return /^\d\d:\d\d$/.test(state.cfg.rappelHeure||"") ? state.cfg.rappelHeure : "19:00"; }
+$("cRem").onchange = async () => {
+  const h = $("cRem").value; if (!/^\d\d:\d\d$/.test(h)) return;
+  if (!db) { toast("Enregistrement impossible ici"); return; }
+  try { await db.doc("config/main").set({ ...state.cfg, rappelHeure: h }); toast(`Rappel à ${h.replace(":"," h ")}`); renderPonte(); } catch(e){ toast("Échec"); }
+};
+function icsRappel(h){
+  const [hh, mm] = h.split(":"), d = todayISO().replace(/-/g,""), url = location.origin + "/";
+  const stamp = new Date().toISOString().replace(/[-:]/g,"").slice(0,15) + "Z";
+  return ["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//Carnet du poulailler//FR","CALSCALE:GREGORIAN","BEGIN:VEVENT",
+    `UID:rappel-ponte-${Date.now()}@carnet-poulailler`, `DTSTAMP:${stamp}`, `DTSTART:${d}T${hh}${mm}00`, "DURATION:PT5M", "RRULE:FREQ=DAILY",
+    "SUMMARY:🥚 Noter la ponte du jour", `DESCRIPTION:Notez les œufs ramassés aujourd'hui dans le Carnet du poulailler : ${url}`, `URL:${url}`,
+    "BEGIN:VALARM","ACTION:DISPLAY","DESCRIPTION:Noter la ponte du jour","TRIGGER:PT0M","END:VALARM","END:VEVENT","END:VCALENDAR"].join("\r\n") + "\r\n";
+}
+$("remIcs").onclick = async () => {
+  const ics = icsRappel($("cRem").value || remHour());
+  saveFile("rappel-ponte.ics", new Blob([ics], { type: "text/calendar" })); toast("Ouvrez le fichier pour l'ajouter à l'agenda");
+};
+setInterval(() => { if (state.loaded) renderPonte(); }, 60000);
+
+function renderAll(){ if (document.activeElement !== $("cRem")) $("cRem").value = remHour(); $("flockN").textContent = state.cfg.poules; renderPonte(); renderAchats(); renderVentes(); renderLots(); renderEvents(); if (tab==="stats") renderStats(); }
 renderAll();
 
 /* ---------- sauvegarde ---------- */
