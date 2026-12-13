@@ -223,8 +223,8 @@ textarea:focus-visible{outline:3px solid var(--yolk);outline-offset:2px}
   <!-- VENTES -->
   <section class="view" id="v-ventes" hidden>
     <div class="panel">
-      <div class="seg"><button type="button" id="vModeSale" aria-pressed="true">Vente</button><button type="button" id="vModeGift" aria-pressed="false">Don</button></div>
-      <div class="sub">Les œufs ni vendus ni donnés comptent automatiquement en conso perso.</div>
+      <div class="seg" style="grid-template-columns:repeat(3,1fr)"><button type="button" id="vModeSale" aria-pressed="true">Vente</button><button type="button" id="vModeGift" aria-pressed="false">Don</button><button type="button" id="vModeTroc" aria-pressed="false">Troc</button></div>
+      <div class="sub">Les œufs ni vendus, ni donnés, ni échangés comptent automatiquement en conso perso.</div>
       <div class="row">
         <div class="field"><label for="vDate">Date</label><input type="date" id="vDate"></div>
         <div class="field"><label for="vClient">Client</label><input id="vClient" list="clients" placeholder="Voisine, collègue…"><datalist id="clients"></datalist></div>
@@ -237,6 +237,11 @@ textarea:focus-visible{outline:3px solid var(--yolk);outline-offset:2px}
         <div class="field"><label for="vPrice">Montant (€)</label><input id="vPrice" type="number" inputmode="decimal" step="0.01" min="0"></div>
         <div class="field"><label>Payé ?</label><div class="chips"><button class="chip" type="button" id="vPaid" aria-pressed="true">Oui</button><button class="chip" type="button" id="vUnpaid" aria-pressed="false">Pas encore</button><button class="chip" type="button" id="vAdv" aria-pressed="false" hidden>Sur l'avance</button></div></div>
       </div>
+      <div class="row" id="vTroc" hidden>
+        <div class="field"><label for="vRecu">Reçu en échange</label><input id="vRecu" placeholder="2 boîtes de pâté…"></div>
+        <div class="field"><label for="vVal">Valeur estimée (€)</label><input id="vVal" type="number" inputmode="decimal" step="0.01" min="0"></div>
+      </div>
+      <div class="sub" id="vTrocNote" hidden>Un troc compte dans vos recettes pour sa valeur estimée.</div>
       <div class="note" id="vAdvNote" hidden></div>
       <button class="btn" id="vSave" type="button">Enregistrer la vente</button>
     </div>
@@ -387,7 +392,7 @@ const fmtDay = s => new Date(s+"T12:00").toLocaleDateString("fr-FR",{weekday:"sh
 const toNum = v => { const n = parseFloat(String(v).replace(",", ".")); return isFinite(n) ? n : 0; };
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
-const VERSION = "0.12";
+const VERSION = "0.13";
 const EGG = ` <svg class="egg" viewBox="0 0 20 24" aria-hidden="true"><defs><radialGradient id="eggG" cx="38%" cy="32%" r="75%"><stop offset="0" stop-color="#F2B47A"/><stop offset=".55" stop-color="#DB8A4A"/><stop offset="1" stop-color="#B8662D"/></radialGradient><radialGradient id="eggH" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient></defs><path d="M10 1.2C5.5 1.2 1.8 8.3 1.8 13.6 1.8 18.9 5.5 22.8 10 22.8s8.2-3.9 8.2-9.2C18.2 8.3 14.5 1.2 10 1.2Z" fill="url(#eggG)"/><ellipse cx="7" cy="8.5" rx="3" ry="4" fill="url(#eggH)"/></svg>`;
 
 const COLS = ["ponte","achats","ventes","lots","evenements","avances"];
@@ -534,13 +539,16 @@ let paid = true, priceTouched = false;
 const setPaid = v => { paid=v; $("vPaid").setAttribute("aria-pressed", v===true); $("vUnpaid").setAttribute("aria-pressed", v===false); $("vAdv").setAttribute("aria-pressed", v==="avance"); priceTouched=false; autoPrice(); avSync(); };
 $("vPaid").onclick = () => setPaid(true); $("vUnpaid").onclick = () => setPaid(false); $("vAdv").onclick = () => setPaid("avance");
 let mode = "vente", gift = false;
-const MODES = { vente: ["vModeSale","Enregistrer la vente","Voisine, collègue…","Client"], don: ["vModeGift","Enregistrer le don","Famille, voisin…","À qui"] };
+const MODES = { vente: ["vModeSale","Enregistrer la vente","Voisine, collègue…","Client"], don: ["vModeGift","Enregistrer le don","Famille, voisin…","À qui"], troc: ["vModeTroc","Enregistrer le troc","Voisin, ami…","Avec qui"] };
 const setMode = m => { mode = m; gift = m !== "vente";
   for (const [k,[id]] of Object.entries(MODES)) $(id).setAttribute("aria-pressed", k===m);
-  $("vMoney").hidden = gift; $("vSave").textContent = MODES[m][1]; $("vClient").placeholder = MODES[m][2];
+  $("vMoney").hidden = gift; $("vTroc").hidden = $("vTrocNote").hidden = m !== "troc"; trocVal(); $("vSave").textContent = MODES[m][1]; $("vClient").placeholder = MODES[m][2];
   document.querySelector('label[for="vClient"]').textContent = MODES[m][3]; avSync(); };
-$("vModeSale").onclick = () => setMode("vente"); $("vModeGift").onclick = () => setMode("don");
-const autoPrice = () => { if (priceTouched) return; const n = parseInt($("vEggs").value)||0, c = paid==="avance" ? avMatch() : null;
+$("vModeSale").onclick = () => setMode("vente"); $("vModeGift").onclick = () => setMode("don"); $("vModeTroc").onclick = () => setMode("troc");
+var valTouched = false;
+function trocVal(){ if (valTouched) return; const n = parseInt($("vEggs").value)||0; $("vVal").value = (n && n%12===0 ? n/12*(state.cfg.prixDouzaine ?? 4) : n*state.cfg.prixOeuf).toFixed(2); }
+$("vVal").oninput = () => valTouched = true;
+const autoPrice = () => { trocVal(); if (priceTouched) return; const n = parseInt($("vEggs").value)||0, c = paid==="avance" ? avMatch() : null;
   $("vPrice").value = (c ? n*c.prix12/12 : n && n%12===0 ? n/12*(state.cfg.prixDouzaine ?? 4) : n*state.cfg.prixOeuf).toFixed(2); };
 $("vEggs").oninput = autoPrice;
 $("vPrice").oninput = () => priceTouched = true;
@@ -550,16 +558,18 @@ $("vSave").onclick = async () => {
   $("vSave").disabled = true;
   try {
     const adv = !gift && paid==="avance" ? avMatch() : null;
-    const v = { date: $("vDate").value || todayISO(), client: adv ? adv.nom : $("vClient").value.trim(), oeufs, prix: gift ? 0 : toNum($("vPrice").value), paye: gift ? true : paid!==false, type: mode };
+    const v = { date: $("vDate").value || todayISO(), client: adv ? adv.nom : $("vClient").value.trim(), oeufs, prix: mode==="troc" ? toNum($("vVal").value) : gift ? 0 : toNum($("vPrice").value), paye: gift ? true : paid!==false, type: mode };
     if (adv) v.avance = true;
+    if (mode==="troc") v.recu = $("vRecu").value.trim();
     await db.collection("ventes").add(v);
-    toast(mode==="don" ? "Don enregistré" : mode==="maison" ? "Conso perso enregistrée" : "Vente enregistrée"); priceTouched=false; setPaid(true); autoPrice();
+    if (mode==="troc") { $("vRecu").value = ""; valTouched = false; }
+    toast(mode==="troc" ? "Troc enregistré" : mode==="don" ? "Don enregistré" : mode==="maison" ? "Conso perso enregistrée" : "Vente enregistrée"); priceTouched=false; setPaid(true); autoPrice();
   } catch(e){ toast("Échec de l'enregistrement"); }
   $("vSave").disabled = false;
 };
 function venteRow(v){
-  const don = v.type === "don", home = v.type === "maison";
-  return `<div class="item"><div class="t"><b>${esc(v.client)||(don?"Don":home?"Conso perso":"Client")}</b> ${don?'<span class="pill">don</span>':home?'<span class="pill">conso perso</span>':v.avance?'<span class="pill">avance</span>':v.paye?"":'<span class="pill warn">à payer</span>'}<small>${fmtDay(v.date)} · ${v.oeufs} œufs</small></div><div class="v">${don?"offert":home?"–":eur(v.prix)}</div>${v.paye?delBtn("ventes",v.id):`<button class="del" type="button" data-pay="${esc(v.id)}">Payé</button>`}</div>`;
+  const don = v.type === "don", home = v.type === "maison", troc = v.type === "troc";
+  return `<div class="item"><div class="t"><b>${esc(v.client)||(don?"Don":home?"Conso perso":troc?"Troc":"Client")}</b> ${don?'<span class="pill">don</span>':home?'<span class="pill">conso perso</span>':troc?'<span class="pill">troc</span>':v.avance?'<span class="pill">avance</span>':v.paye?"":'<span class="pill warn">à payer</span>'}<small>${fmtDay(v.date)} · ${v.oeufs} œufs${troc&&v.recu?` contre ${esc(v.recu)}`:""}</small></div><div class="v">${don?"offert":home?"–":troc?"≈ "+eur(v.prix):eur(v.prix)}</div>${v.paye?delBtn("ventes",v.id):`<button class="del" type="button" data-pay="${esc(v.id)}">Payé</button>`}</div>`;
 }
 document.addEventListener("click", async e => {
   const b = e.target.closest("[data-pay]"); if (!b) return;
@@ -654,7 +664,7 @@ function renderStats(){
   $("pLabel").style.textTransform = statMode==="w" ? "none" : "";
   const P = state.ponte.filter(p=>inP(p.date)), A = state.achats.filter(a=>inP(a.date)), V = state.ventes.filter(v=>inP(v.date));
   const eggs = P.reduce((s,p)=>s+p.oeufs,0), henDays = P.reduce((s,p)=>s+(p.poules||state.cfg.poules),0);
-  const T_ = t => V.filter(v=>(v.type||"vente")===t).reduce((s,v)=>s+v.oeufs,0), sold = T_("vente"), given = T_("don"), broken = P.reduce((s,p)=>s+(p.casses||0),0), home = Math.max(0, eggs - broken - sold - given - T_("maison")) + T_("maison"), rec = V.reduce((s,v)=>s+v.prix,0);
+  const T_ = t => V.filter(v=>(v.type||"vente")===t).reduce((s,v)=>s+v.oeufs,0), sold = T_("vente"), given = T_("don"), traded = T_("troc"), broken = P.reduce((s,p)=>s+(p.casses||0),0), home = Math.max(0, eggs - broken - sold - given - traded - T_("maison")) + T_("maison"), rec = V.reduce((s,v)=>s+v.prix,0);
   const feed = A.filter(a=>FEEDS.includes(a.article)), feedEur = feed.reduce((s,a)=>s+a.prix,0), feedKg = feed.reduce((s,a)=>s+(a.kg||0),0);
   const other = A.filter(a=>!FEEDS.includes(a.article)).reduce((s,a)=>s+a.prix,0);
   const marge = rec - feedEur - other;
@@ -663,7 +673,7 @@ function renderStats(){
     ["", num(eggs), "Œufs ramassés"],
     ["", P.length ? num(eggs/P.length,1) : "–", `Œufs par jour (${P.length} j saisis)`],
     ["", henDays ? Math.round(eggs/henDays*100)+" %" : "–", "Taux de ponte"],
-    ["", `${num(sold)} / ${num(given)} / ${num(home)}`, `Vendus / donnés / conso perso${broken?` · ${broken} cassé(s)`:""}`],
+    ["", `${num(sold)} / ${num(given)}${traded?` / ${num(traded)}`:""} / ${num(home)}`, `Vendus / donnés${traded?" / échangés":""} / conso perso${broken?` · ${broken} cassé(s)`:""}`],
     ["", eur(rec), "Recettes"],
     ["", eur(feedEur), `Aliments (${num(feedKg)} kg)`],
     ["", eur(other), "Autres dépenses"],
@@ -695,7 +705,7 @@ function renderStats(){
   $("byItem").innerHTML = ent.length ? ent.map(([n,o]) => `<div class="bar"><span>${esc(n)}</span><div class="track"><div class="fill" style="width:${o.eur/max*100}%"></div></div><span>${eur(o.eur)}${o.kg?` · ${num(o.kg)} kg`:""}</span></div>`).join("") : `<div class="empty">Aucun achat sur cette période.</div>`;
 
   // sorties d'œufs
-  const uses = [["Conso perso", home], ["Vendus", sold], ["Donnés", given]]; if (broken) uses.push(["Cassés", broken]);
+  const uses = [["Conso perso", home], ["Vendus", sold], ["Donnés", given]]; if (traded) uses.push(["Échangés", traded]); if (broken) uses.push(["Cassés", broken]);
   const umax = Math.max(1, ...uses.map(u=>u[1])), utot = uses.reduce((s,u)=>s+u[1],0);
   $("byUse").innerHTML = utot ? uses.map(([n,v]) => `<div class="bar"><span>${n}</span><div class="track"><div class="fill" style="width:${v/umax*100}%"></div></div><span>${num(v)} œuf${v>1?"s":""} · ${Math.round(v/utot*100)} %</span></div>`).join("") : `<div class="empty">Aucun œuf noté sur cette période.</div>`;
 
@@ -742,7 +752,7 @@ $("exportBtn").onclick = async () => {
   const by = k => (a,b) => a[k].localeCompare(b[k]);
   const ponte = [...state.ponte].sort(by("date")).map(p => ({ "Date": p.date, "Poules": p.poules||state.cfg.poules, "Œufs ramassés": p.oeufs, "Cassés": p.casses||0, "Taux de ponte": Math.round(p.oeufs/(p.poules||state.cfg.poules)*1000)/10 + " %" }));
   const achats = [...state.achats].sort(by("date")).map(a => ({ "Date": a.date, "Article": a.article, "Catégorie": FEEDS.includes(a.article)?"Aliment":"Autre", "Quantité (kg)": a.kg||"", "Prix payé (€)": a.prix, "Prix au kg (€)": a.kg ? Math.round(a.prix/a.kg*100)/100 : "", "Magasin": a.magasin||"", "Saisie": a.source||"" }));
-  const ventes = [...state.ventes].sort(by("date")).map(v => ({ "Date": v.date, "Type": v.type==="don"?"Don":v.type==="maison"?"Conso perso":"Vente", "Client": v.client||"", "Œufs": v.oeufs, "Montant (€)": v.prix, "Payé": (v.type==="don"||v.type==="maison")?"":v.avance?"Sur avance":(v.paye?"Oui":"Non") }));
+  const ventes = [...state.ventes].sort(by("date")).map(v => ({ "Date": v.date, "Type": v.type==="don"?"Don":v.type==="maison"?"Conso perso":v.type==="troc"?"Troc":"Vente", "Client": v.client||"", "Reçu en échange": v.recu||"", "Œufs": v.oeufs, "Montant (€)": v.prix, "Payé": (v.type==="don"||v.type==="maison"||v.type==="troc")?"":v.avance?"Sur avance":(v.paye?"Oui":"Non") }));
   const avc = avClients();
   const avMov = avc.flatMap(c => [...c.depots.map(a => ({ "Date": a.date, "Client": c.nom, "Mouvement": "Avance versée", "Œufs": "", "Montant (€)": a.montant })), ...c.retraits.map(v => ({ "Date": v.date, "Client": c.nom, "Mouvement": "Retrait d'œufs", "Œufs": v.oeufs, "Montant (€)": -v.prix }))]).sort(by("Date"));
   const avSum = avc.map(c => ({ "Client": c.nom, "Versé (€)": r2a(c.verse), "Œufs retirés": c.oeufs, "Utilisé (€)": r2a(c.utilise), "Reste (€)": c.reste, "Prix des 12 œufs (€)": c.prix12 }));
@@ -752,14 +762,14 @@ $("exportBtn").onclick = async () => {
     const eggs=P.reduce((s,p)=>s+p.oeufs,0), hd=P.reduce((s,p)=>s+(p.poules||state.cfg.poules),0);
     const feed=A.filter(a=>FEEDS.includes(a.article)), fe=feed.reduce((s,a)=>s+a.prix,0), oth=A.filter(a=>!FEEDS.includes(a.article)).reduce((s,a)=>s+a.prix,0), rec=V.reduce((s,v)=>s+v.prix,0);
     const r2 = n => Math.round(n*100)/100;
-    return { "Mois": m, "Œufs ramassés": eggs, "Jours saisis": P.length, "Taux de ponte": hd ? Math.round(eggs/hd*1000)/10+" %" : "", "Aliments (kg)": r2(feed.reduce((s,a)=>s+(a.kg||0),0)), "Aliments (€)": r2(fe), "Autres dépenses (€)": r2(oth), "Œufs cassés": P.reduce((s,p)=>s+(p.casses||0),0), "Œufs vendus": V.filter(v=>(v.type||"vente")==="vente").reduce((s,v)=>s+v.oeufs,0), "Œufs donnés": V.filter(v=>v.type==="don").reduce((s,v)=>s+v.oeufs,0), "Conso perso": Math.max(0, eggs - P.reduce((s,p)=>s+(p.casses||0),0) - V.reduce((s,v)=>s+v.oeufs,0)) + V.filter(v=>v.type==="maison").reduce((s,v)=>s+v.oeufs,0), "Recettes (€)": r2(rec), "Marge (€)": r2(rec-fe-oth) };
+    return { "Mois": m, "Œufs ramassés": eggs, "Jours saisis": P.length, "Taux de ponte": hd ? Math.round(eggs/hd*1000)/10+" %" : "", "Aliments (kg)": r2(feed.reduce((s,a)=>s+(a.kg||0),0)), "Aliments (€)": r2(fe), "Autres dépenses (€)": r2(oth), "Œufs cassés": P.reduce((s,p)=>s+(p.casses||0),0), "Œufs vendus": V.filter(v=>(v.type||"vente")==="vente").reduce((s,v)=>s+v.oeufs,0), "Œufs donnés": V.filter(v=>v.type==="don").reduce((s,v)=>s+v.oeufs,0), "Œufs échangés": V.filter(v=>v.type==="troc").reduce((s,v)=>s+v.oeufs,0), "Conso perso": Math.max(0, eggs - P.reduce((s,p)=>s+(p.casses||0),0) - V.reduce((s,v)=>s+v.oeufs,0)) + V.filter(v=>v.type==="maison").reduce((s,v)=>s+v.oeufs,0), "Recettes (€)": r2(rec), "Marge (€)": r2(rec-fe-oth) };
   });
   const wb = XLSX.utils.book_new();
   const add = (rows, name, cols) => { const ws = XLSX.utils.json_to_sheet(rows.length ? rows : [{ "Info": "Aucune donnée" }]); ws["!cols"] = cols.map(w=>({wch:w})); XLSX.utils.book_append_sheet(wb, ws, name); };
   add(bilan, "Bilan mensuel", [10,14,12,13,13,13,18,11,12,12,13,13,11]);
   add(ponte, "Ponte", [12,8,14,15,13]);
   add(achats, "Achats", [12,20,10,13,13,13,18,8]);
-  add(ventes, "Sorties d'œufs", [12,8,20,8,12,10]);
+  add(ventes, "Sorties d'œufs", [12,8,20,22,8,12,10]);
   if (avc.length) { add(avSum, "Avances clients", [20,10,12,11,10,18]); add(avMov, "Avances (détail)", [12,20,16,8,12]); }
   const xdata = XLSX.write(wb, { bookType: "xlsx", type: "array" });
   saveFile(`poulailler-${todayISO()}.xlsx`, new Blob([xdata], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" })); toast("Fichier Excel téléchargé");
