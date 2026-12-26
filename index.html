@@ -392,7 +392,7 @@ const fmtDay = s => new Date(s+"T12:00").toLocaleDateString("fr-FR",{weekday:"sh
 const toNum = v => { const n = parseFloat(String(v).replace(",", ".")); return isFinite(n) ? n : 0; };
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
-const VERSION = "0.13";
+const VERSION = "0.14";
 const EGG = ` <svg class="egg" viewBox="0 0 20 24" aria-hidden="true"><defs><radialGradient id="eggG" cx="38%" cy="32%" r="75%"><stop offset="0" stop-color="#F2B47A"/><stop offset=".55" stop-color="#DB8A4A"/><stop offset="1" stop-color="#B8662D"/></radialGradient><radialGradient id="eggH" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient></defs><path d="M10 1.2C5.5 1.2 1.8 8.3 1.8 13.6 1.8 18.9 5.5 22.8 10 22.8s8.2-3.9 8.2-9.2C18.2 8.3 14.5 1.2 10 1.2Z" fill="url(#eggG)"/><ellipse cx="7" cy="8.5" rx="3" ry="4" fill="url(#eggH)"/></svg>`;
 
 const COLS = ["ponte","achats","ventes","lots","evenements","avances"];
@@ -607,6 +607,18 @@ function avSync(){
   if (c) $("vAdvNote").innerHTML = paid==="avance" ? `Payé sur l'avance de <b>${esc(c.nom)}</b> : il reste ${eur(c.reste)} avant cette vente.` : `<b>${esc(c.nom)}</b> a une avance (reste ${eur(c.reste)}). Choisissez « Sur l'avance » pour la déduire.`;
 }
 $("vClient").oninput = avSync;
+// Date modifiable dans l'historique des avances : toucher la date ouvre le calendrier.
+const avDateBtn = (col, h) => `<small><button type="button" data-avdate="${col}/${esc(h.id)}" data-d="${esc(h.date||"")}" aria-label="Modifier la date" style="border:0;background:transparent;color:inherit;font:inherit;padding:6px 0;cursor:pointer;text-decoration:underline dotted">${fmtDay(h.date)} ✎</button></small>`;
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-avdate]"); if (!b) return;
+  const inp = document.createElement("input"); inp.type = "date"; inp.value = b.dataset.d; inp.setAttribute("aria-label", "Nouvelle date");
+  inp.style.cssText = "display:block;width:auto;font:inherit;font-size:.9rem;padding:6px 8px;margin-top:4px";
+  b.replaceWith(inp); inp.focus(); try { inp.showPicker(); } catch(_){}
+  inp.onchange = async () => {
+    if (!inp.value || inp.value === b.dataset.d) return;
+    try { await db.doc(b.dataset.avdate).update({ date: inp.value }); toast("Date modifiée"); } catch(err){ toast("Échec de la modification"); renderAvances(); }
+  };
+});
 function renderAvances(){
   const cs = avClients();
   $("avList").innerHTML = cs.length ? cs.map(c => {
@@ -618,8 +630,8 @@ function renderAvances(){
       <div class="v">${c.reste < 0 ? "doit " + eur(-c.reste) : eur(c.reste)}<small>${c.reste < 0 ? "à vous payer" : `reste · ${box} boîte${box>1?"s":""} de 12`}</small></div><span></span></div>
       <div class="chips"><button class="chip" type="button" data-avtake="${k}" data-n="12">Retrait 12 œufs · ${eur(c.prix12)}</button><button class="chip" type="button" data-avtake="${k}" data-n="24">Retrait 24 œufs · ${eur(c.prix12*2)}</button><button class="chip" type="button" data-avadd="${k}">+ Rajouter de l'argent</button></div>
       <details><summary class="sub" style="cursor:pointer;padding:8px 0 0">Historique (${hist.length})</summary><div class="list">${hist.map(h => h._dep
-        ? `<div class="item"><div class="t"><b>Avance versée</b><small>${fmtDay(h.date)}</small></div><div class="v">+${eur(h.montant)}</div>${delBtn("avances",h.id)}</div>`
-        : `<div class="item"><div class="t"><b>Retrait de ${h.oeufs} œufs</b><small>${fmtDay(h.date)}</small></div><div class="v">−${eur(h.prix)}</div>${delBtn("ventes",h.id)}</div>`).join("")}</div></details>
+        ? `<div class="item"><div class="t"><b>Avance versée</b>${avDateBtn("avances",h)}</div><div class="v">+${eur(h.montant)}</div>${delBtn("avances",h.id)}</div>`
+        : `<div class="item"><div class="t"><b>Retrait de ${h.oeufs} œufs</b>${avDateBtn("ventes",h)}</div><div class="v">−${eur(h.prix)}</div>${delBtn("ventes",h.id)}</div>`).join("")}</div></details>
     </div>`; }).join("") : `<div class="note">Aucune avance pour l'instant. Touchez d'abord <b>« + Noter une avance »</b> juste en dessous : les boutons <b>Retrait 12 œufs</b> et <b>Retrait 24 œufs</b> apparaîtront ensuite.</div>`;
 }
 $("avDate").value = todayISO();
