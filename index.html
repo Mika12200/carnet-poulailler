@@ -392,7 +392,7 @@ const fmtDay = s => new Date(s+"T12:00").toLocaleDateString("fr-FR",{weekday:"sh
 const toNum = v => { const n = parseFloat(String(v).replace(",", ".")); return isFinite(n) ? n : 0; };
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
-const VERSION = "0.14";
+const VERSION = "0.15";
 const EGG = ` <svg class="egg" viewBox="0 0 20 24" aria-hidden="true"><defs><radialGradient id="eggG" cx="38%" cy="32%" r="75%"><stop offset="0" stop-color="#F2B47A"/><stop offset=".55" stop-color="#DB8A4A"/><stop offset="1" stop-color="#B8662D"/></radialGradient><radialGradient id="eggH" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient></defs><path d="M10 1.2C5.5 1.2 1.8 8.3 1.8 13.6 1.8 18.9 5.5 22.8 10 22.8s8.2-3.9 8.2-9.2C18.2 8.3 14.5 1.2 10 1.2Z" fill="url(#eggG)"/><ellipse cx="7" cy="8.5" rx="3" ry="4" fill="url(#eggH)"/></svg>`;
 
 const COLS = ["ponte","achats","ventes","lots","evenements","avances"];
@@ -681,8 +681,12 @@ function renderStats(){
   const feed = A.filter(a=>FEEDS.includes(a.article)), feedEur = feed.reduce((s,a)=>s+a.prix,0), feedKg = feed.reduce((s,a)=>s+(a.kg||0),0);
   const other = A.filter(a=>!FEEDS.includes(a.article)).reduce((s,a)=>s+a.prix,0);
   const marge = rec - feedEur - other;
+  // Œufs perso : valeur des œufs gardés pour la maison, au prix de la douzaine (ce qu'on n'a pas eu à acheter).
+  const dzP = state.cfg.prixDouzaine ?? 4, perso = Math.round(home * dzP / 12 * 100) / 100, margeP = marge + perso;
   const k = [
-    ["hero", eur(marge), "Marge (ventes − achats)", marge<0],
+    ["hero", eur(marge), "Marge (ventes − achats) : argent réellement gagné, sans les œufs perso", marge<0],
+    ["", eur(perso), `Valeur des œufs perso (${num(home)} œufs à ${eur(dzP)} la douzaine) : ce que vous n'avez pas eu à acheter`],
+    ["", eur(margeP), "Marge + œufs perso : argent gagné + valeur des œufs gardés pour la maison", margeP<0],
     ["", num(eggs), "Œufs ramassés"],
     ["", P.length ? num(eggs/P.length,1) : "–", `Œufs par jour (${P.length} j saisis)`],
     ["", henDays ? Math.round(eggs/henDays*100)+" %" : "–", "Taux de ponte"],
