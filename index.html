@@ -569,7 +569,7 @@ $("vSave").onclick = async () => {
 };
 function venteRow(v){
   const don = v.type === "don", home = v.type === "maison", troc = v.type === "troc";
-  return `<div class="item"><div class="t"><b>${esc(v.client)||(don?"Don":home?"Conso perso":troc?"Troc":"Client")}</b> ${don?'<span class="pill">don</span>':home?'<span class="pill">conso perso</span>':troc?'<span class="pill">troc</span>':v.avance?'<span class="pill">avance</span>':v.paye?"":'<span class="pill warn">à payer</span>'}<small>${fmtDay(v.date)} · ${v.oeufs} œufs${troc&&v.recu?` contre ${esc(v.recu)}`:""}</small></div><div class="v">${don?"offert":home?"–":troc?"≈ "+eur(v.prix):eur(v.prix)}</div>${v.paye?delBtn("ventes",v.id):`<button class="del" type="button" data-pay="${esc(v.id)}">Payé</button>`}</div>`;
+  return `<div class="item"><div class="t"><b>${esc(v.client)||(don?"Don":home?"Conso perso":troc?"Troc":"Client")}</b> ${don?'<span class="pill">don</span>':home?'<span class="pill">conso perso</span>':troc?'<span class="pill">troc</span>':v.avance?'<span class="pill">avance</span>':v.paye?"":'<span class="pill warn">à payer</span>'}<small>${dateBtn("ventes",v)} · ${v.oeufs} œufs${troc&&v.recu?` contre ${esc(v.recu)}`:""}</small></div><div class="v">${don?"offert":home?"–":troc?"≈ "+eur(v.prix):eur(v.prix)}</div>${v.paye?delBtn("ventes",v.id):`<button class="del" type="button" data-pay="${esc(v.id)}">Payé</button>`}</div>`;
 }
 document.addEventListener("click", async e => {
   const b = e.target.closest("[data-pay]"); if (!b) return;
@@ -607,16 +607,17 @@ function avSync(){
   if (c) $("vAdvNote").innerHTML = paid==="avance" ? `Payé sur l'avance de <b>${esc(c.nom)}</b> : il reste ${eur(c.reste)} avant cette vente.` : `<b>${esc(c.nom)}</b> a une avance (reste ${eur(c.reste)}). Choisissez « Sur l'avance » pour la déduire.`;
 }
 $("vClient").oninput = avSync;
-// Date modifiable dans l'historique des avances : toucher la date ouvre le calendrier.
-const avDateBtn = (col, h) => `<small><button type="button" data-avdate="${col}/${esc(h.id)}" data-d="${esc(h.date||"")}" aria-label="Modifier la date" style="border:0;background:transparent;color:inherit;font:inherit;padding:6px 0;cursor:pointer;text-decoration:underline dotted">${fmtDay(h.date)} ✎</button></small>`;
+// Date modifiable (sorties d'œufs et historique des avances) : toucher la date ouvre le calendrier.
+const dateBtn = (col, h) => `<button type="button" data-avdate="${col}/${esc(h.id)}" data-d="${esc(h.date||"")}" aria-label="Modifier la date" style="border:0;background:transparent;color:inherit;font:inherit;padding:6px 0;cursor:pointer;text-decoration:underline dotted">${fmtDay(h.date)} ✎</button>`;
+const avDateBtn = (col, h) => `<small>${dateBtn(col, h)}</small>`;
 document.addEventListener("click", e => {
   const b = e.target.closest("[data-avdate]"); if (!b) return;
   const inp = document.createElement("input"); inp.type = "date"; inp.value = b.dataset.d; inp.setAttribute("aria-label", "Nouvelle date");
-  inp.style.cssText = "display:block;width:auto;font:inherit;font-size:.9rem;padding:6px 8px;margin-top:4px";
+  inp.style.cssText = "display:inline-block;width:auto;font:inherit;font-size:.9rem;padding:6px 8px;margin-top:4px";
   b.replaceWith(inp); inp.focus(); try { inp.showPicker(); } catch(_){}
   inp.onchange = async () => {
     if (!inp.value || inp.value === b.dataset.d) return;
-    try { await db.doc(b.dataset.avdate).update({ date: inp.value }); toast("Date modifiée"); } catch(err){ toast("Échec de la modification"); renderAvances(); }
+    try { await db.doc(b.dataset.avdate).update({ date: inp.value }); toast("Date modifiée"); } catch(err){ toast("Échec de la modification"); renderVentes(); }
   };
 });
 function renderAvances(){
