@@ -392,7 +392,7 @@ const fmtDay = s => new Date(s+"T12:00").toLocaleDateString("fr-FR",{weekday:"sh
 const toNum = v => { const n = parseFloat(String(v).replace(",", ".")); return isFinite(n) ? n : 0; };
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
-const VERSION = "0.15";
+const VERSION = "0.16";
 const EGG = ` <svg class="egg" viewBox="0 0 20 24" aria-hidden="true"><defs><radialGradient id="eggG" cx="38%" cy="32%" r="75%"><stop offset="0" stop-color="#F2B47A"/><stop offset=".55" stop-color="#DB8A4A"/><stop offset="1" stop-color="#B8662D"/></radialGradient><radialGradient id="eggH" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient></defs><path d="M10 1.2C5.5 1.2 1.8 8.3 1.8 13.6 1.8 18.9 5.5 22.8 10 22.8s8.2-3.9 8.2-9.2C18.2 8.3 14.5 1.2 10 1.2Z" fill="url(#eggG)"/><ellipse cx="7" cy="8.5" rx="3" ry="4" fill="url(#eggH)"/></svg>`;
 
 const COLS = ["ponte","achats","ventes","lots","evenements","avances"];
@@ -620,6 +620,43 @@ document.addEventListener("click", e => {
     try { await db.doc(b.dataset.avdate).update({ date: inp.value }); toast("Date modifiée"); } catch(err){ toast("Échec de la modification"); renderVentes(); }
   };
 });
+/* Calendrier des avances : un mois par client, retraits et versements d'un coup d'œil. */
+const avCalM = {};
+(() => { const st = document.createElement("style"); st.textContent = `
+.avcal{margin-top:10px;border:1px solid var(--line);border-radius:12px;padding:8px}
+.avcal-h{display:flex;align-items:center;justify-content:space-between;font-weight:600;margin-bottom:4px}
+.avcal-h span{text-transform:capitalize}
+.avcal-h button{border:0;background:transparent;color:inherit;font:inherit;font-size:1.3rem;min-width:44px;min-height:40px;cursor:pointer}
+.avcal-g{display:grid;grid-template-columns:repeat(7,1fr);gap:3px;text-align:center}
+.avcal-g .wd{font-size:.7rem;color:var(--muted)}
+.avcal-g .d{min-height:42px;border-radius:8px;font-size:.75rem;padding:3px 0;display:flex;flex-direction:column;align-items:center;gap:2px;color:var(--muted)}
+.avcal-g .d.on{color:inherit;font-weight:600}
+.avcal-g .d.today{box-shadow:inset 0 0 0 1.5px var(--leaf)}
+.avcal .r,.avcal .a{display:inline-block;border-radius:6px;padding:0 4px;font-weight:700;font-size:.68rem;line-height:1.5}
+.avcal .r{background:var(--leaf);color:#fff}
+.avcal .a{background:var(--yolk);color:#2a1d00}
+.avcal-s{font-size:.8rem;color:var(--muted);margin-top:8px;line-height:1.6}
+`; document.head.appendChild(st); })();
+function avCal(c){
+  const ym = avCalM[c.key] || todayISO().slice(0,7), [y, m] = ym.split("-").map(Number);
+  const first = new Date(y, m-1, 1), nd = new Date(y, m, 0).getDate(), off = (first.getDay()+6)%7, today = todayISO();
+  const R = c.retraits.filter(v => (v.date||"").startsWith(ym)), D = c.depots.filter(a => (a.date||"").startsWith(ym));
+  let cells = ["L","M","M","J","V","S","D"].map(w => `<div class="wd">${w}</div>`).join("") + "<div></div>".repeat(off);
+  for (let d = 1; d <= nd; d++) {
+    const iso = `${ym}-${String(d).padStart(2,"0")}`, r = R.filter(v => v.date === iso), dp = D.filter(a => a.date === iso);
+    const nr = r.reduce((s,v)=>s+(v.oeufs||0),0), nv = dp.reduce((s,a)=>s+(a.montant||0),0);
+    cells += `<div class="d${iso===today?" today":""}${r.length||dp.length?" on":""}">${d}${r.length?`<span class="r">${nr}</span>`:""}${dp.length?`<span class="a">+${num(nv)}€</span>`:""}</div>`;
+  }
+  const nO = R.reduce((s,v)=>s+(v.oeufs||0),0), nE = R.reduce((s,v)=>s+(v.prix||0),0), nV = D.reduce((s,a)=>s+(a.montant||0),0), k = esc(c.key);
+  return `<div class="avcal"><div class="avcal-h"><button type="button" data-avcal="${k}" data-k="-1" aria-label="Mois précédent">‹</button><span>${first.toLocaleDateString("fr-FR",{month:"long",year:"numeric"})}</span><button type="button" data-avcal="${k}" data-k="1" aria-label="Mois suivant">›</button></div>
+    <div class="avcal-g">${cells}</div>
+    <div class="avcal-s">${nO ? `Ce mois-ci : <b>${num(nO)} œufs</b> retirés (${eur(nE)})` : "Aucun retrait ce mois-ci"}${nV ? ` · ${eur(nV)} versés` : ""}<br><span class="r">12</span> œufs retirés ce jour-là · <span class="a">+€</span> avance versée</div></div>`;
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-avcal]"); if (!b) return;
+  const ym = avCalM[b.dataset.avcal] || todayISO().slice(0,7), [y, m] = ym.split("-").map(Number), d = new Date(y, m-1 + +b.dataset.k, 1);
+  avCalM[b.dataset.avcal] = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`; renderAvances();
+});
 function renderAvances(){
   const cs = avClients();
   $("avList").innerHTML = cs.length ? cs.map(c => {
@@ -630,6 +667,7 @@ function renderAvances(){
       <div class="item"><div class="t"><b>${esc(c.nom)}</b>${tag}<small>Versé ${eur(c.verse)} · ${num(c.oeufs)} œufs retirés · 12 œufs = ${eur(c.prix12)}</small></div>
       <div class="v">${c.reste < 0 ? "doit " + eur(-c.reste) : eur(c.reste)}<small>${c.reste < 0 ? "à vous payer" : `reste · ${box} boîte${box>1?"s":""} de 12`}</small></div><span></span></div>
       <div class="chips"><button class="chip" type="button" data-avtake="${k}" data-n="12">Retrait 12 œufs · ${eur(c.prix12)}</button><button class="chip" type="button" data-avtake="${k}" data-n="24">Retrait 24 œufs · ${eur(c.prix12*2)}</button><button class="chip" type="button" data-avadd="${k}">+ Rajouter de l'argent</button></div>
+      ${avCal(c)}
       <details><summary class="sub" style="cursor:pointer;padding:8px 0 0">Historique (${hist.length})</summary><div class="list">${hist.map(h => h._dep
         ? `<div class="item"><div class="t"><b>Avance versée</b>${avDateBtn("avances",h)}</div><div class="v">+${eur(h.montant)}</div>${delBtn("avances",h.id)}</div>`
         : `<div class="item"><div class="t"><b>Retrait de ${h.oeufs} œufs</b>${avDateBtn("ventes",h)}</div><div class="v">−${eur(h.prix)}</div>${delBtn("ventes",h.id)}</div>`).join("")}</div></details>
