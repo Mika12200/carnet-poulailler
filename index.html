@@ -392,7 +392,7 @@ const fmtDay = s => new Date(s+"T12:00").toLocaleDateString("fr-FR",{weekday:"sh
 const toNum = v => { const n = parseFloat(String(v).replace(",", ".")); return isFinite(n) ? n : 0; };
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
-const VERSION = "0.19";
+const VERSION = "0.20";
 const EGG = ` <svg class="egg" viewBox="0 0 20 24" aria-hidden="true"><defs><radialGradient id="eggG" cx="38%" cy="32%" r="75%"><stop offset="0" stop-color="#F2B47A"/><stop offset=".55" stop-color="#DB8A4A"/><stop offset="1" stop-color="#B8662D"/></radialGradient><radialGradient id="eggH" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient></defs><path d="M10 1.2C5.5 1.2 1.8 8.3 1.8 13.6 1.8 18.9 5.5 22.8 10 22.8s8.2-3.9 8.2-9.2C18.2 8.3 14.5 1.2 10 1.2Z" fill="url(#eggG)"/><ellipse cx="7" cy="8.5" rx="3" ry="4" fill="url(#eggH)"/></svg>`;
 
 const COLS = ["ponte","achats","ventes","lots","evenements","avances"];
@@ -655,6 +655,9 @@ function avCal(c){
     <div class="avcal-g">${cells}</div>
     <div class="avcal-s">Avance de <b>${eur(last.montant)}</b> le ${fmtDay(start)} : <b>${num(sO)} œufs</b> retirés depuis (${eur(sE)}), <b>reste ${eur(c.reste)}</b><br><span class="r">12</span> œufs retirés ce jour-là · <span class="a">+€</span> avance versée</div></div>`;
 }
+// Compteur d'œufs restant à donner sur l'avance (négatif et en rouge si le quota est dépassé).
+const avLeft = c => { const n = c.prix12 ? Math.round(c.reste * 12 / c.prix12) : 0;
+  return `<span style="margin-left:auto;align-self:center;text-align:right;line-height:1.1;font-size:.78rem;color:${n<0?"var(--bad)":"var(--muted)"}"><b style="display:block;font-family:var(--display);font-size:1.5rem;color:${n<0?"var(--bad)":"var(--fg)"}">${n<0?"−":""}${num(Math.abs(n))}</b>${n<0?"œufs en trop":"œufs à donner"}</span>`; };
 function renderAvances(){
   const cs = avClients();
   $("avList").innerHTML = cs.length ? cs.map(c => {
@@ -664,7 +667,7 @@ function renderAvances(){
     return `<div class="avc">
       <div class="item"><div class="t"><b>${esc(c.nom)}</b>${tag}<small>Versé ${eur(c.verse)} · ${num(c.oeufs)} œufs retirés · 12 œufs = ${eur(c.prix12)}</small></div>
       <div class="v">${c.reste < 0 ? "doit " + eur(-c.reste) : eur(c.reste)}<small>${c.reste < 0 ? "à vous payer" : `reste · ${box} boîte${box>1?"s":""} de 12`}</small></div><span></span></div>
-      <div class="chips"><button class="chip" type="button" data-avtake="${k}" data-n="12">Retrait 12 œufs · ${eur(c.prix12)}</button><button class="chip" type="button" data-avtake="${k}" data-n="24">Retrait 24 œufs · ${eur(c.prix12*2)}</button><button class="chip" type="button" data-avadd="${k}">+ Rajouter de l'argent</button></div>
+      <div class="chips"><button class="chip" type="button" data-avtake="${k}" data-n="12">Retrait 12 œufs · ${eur(c.prix12)}</button><button class="chip" type="button" data-avtake="${k}" data-n="24">Retrait 24 œufs · ${eur(c.prix12*2)}</button><button class="chip" type="button" data-avadd="${k}">+ Rajouter de l'argent</button>${avLeft(c)}</div>
       ${avCal(c)}
       <details><summary class="sub" style="cursor:pointer;padding:8px 0 0">Historique (${hist.length})</summary><div class="list">${hist.map(h => h._dep
         ? `<div class="item"><div class="t"><b>Avance versée</b>${avDateBtn("avances",h)}</div><div class="v">+${eur(h.montant)}</div>${delBtn("avances",h.id)}</div>`
